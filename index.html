@@ -1,0 +1,421 @@
+﻿<!DOCTYPE html>
+<html lang="ko">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>불청객 복수 게임 - 픽셀 에디션</title>
+
+  <!-- Tailwind CSS -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  
+  <!-- React & ReactDOM (CDN) -->
+  <script src="https://unpkg.com/react@18/umd/react.production.min.js" crossorigin></script>
+  <script src="https://unpkg.com/react-dom@18/umd/react-dom.production.min.js" crossorigin></script>
+  
+  <!-- Babel (브라우저에서 JSX를 즉시 변환) -->
+  <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+
+  <!-- 도트 픽셀 폰트 (갈무리9) -->
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/galmuri@latest/dist/galmuri.css">
+
+  <style>
+    * {
+      font-family: 'Galmuri9', monospace;
+      image-rendering: pixelated; /* 도트 그래픽 느낌 강화 */
+    }
+
+    body {
+      margin: 0;
+      background-color: #000;
+    }
+
+    /* 브라운관(CRT) 모니터 스캔라인 효과 */
+    .scanlines {
+      background: linear-gradient(to bottom, rgba(255,255,255,0), rgba(255,255,255,0) 50%, rgba(0,0,0,0.1) 50%, rgba(0,0,0,0.1));
+      background-size: 100% 4px;
+      position: absolute;
+      top: 0; left: 0; right: 0; bottom: 0;
+      pointer-events: none;
+      z-index: 50;
+    }
+
+    /* 픽셀 애니메이션 정의 */
+    @keyframes pixel-shake {
+      0%, 100% { transform: translate(0, 0); }
+      10%, 30%, 50%, 70%, 90% { transform: translate(-4px, -4px); }
+      20%, 40%, 60%, 80% { transform: translate(4px, 4px); }
+    }
+    @keyframes pixel-spin {
+      0% { transform: scaleX(1); }
+      50% { transform: scaleX(-1); }
+      100% { transform: scaleX(1); }
+    }
+    @keyframes pixel-bounce {
+      0%, 100% { transform: translateY(0); }
+      50% { transform: translateY(-10px); }
+    }
+    @keyframes pixel-float {
+      0%, 100% { transform: translateY(0) translateX(0); }
+      50% { transform: translateY(-5px) translateX(5px); }
+    }
+    @keyframes pixel-rain {
+      0% { transform: translateY(-10px); opacity: 1; }
+      100% { transform: translateY(100vh); opacity: 0; }
+    }
+    
+    .animate-pixel-shake { animation: pixel-shake 0.3s steps(2) infinite; }
+    .animate-pixel-spin { animation: pixel-spin 1s steps(2) infinite; }
+    .animate-pixel-bounce { animation: pixel-bounce 1s steps(4) infinite; }
+    .animate-pixel-float { animation: pixel-float 2s steps(4) infinite; }
+  </style>
+</head>
+<body>
+  <!-- React 앱이 렌더링될 루트 컨테이너 -->
+  <div id="root"></div>
+
+  <script type="text/babel">
+    const { useState, useEffect } = React;
+
+    // --- 커스텀 SVG 아이콘 컴포넌트 정의 (Lucide-react 대체) ---
+    const IconProps = ({ size = 24, className = "" }) => ({
+      xmlns: "http://www.w3.org/2000/svg", width: size, height: size, viewBox: "0 0 24 24", 
+      fill: "none", stroke: "currentColor", strokeWidth: "2", strokeLinecap: "round", 
+      strokeLinejoin: "round", className
+    });
+
+    const AlertTriangle = (p) => <svg {...IconProps(p)}><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>;
+    const UserX = (p) => <svg {...IconProps(p)}><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><line x1="17" y1="8" x2="23" y2="14"/><line x1="23" y1="8" x2="17" y2="14"/></svg>;
+    const Handshake = (p) => <svg {...IconProps(p)}><path d="m11 17 2 2a1 1 0 1 0 3-3"/><path d="m14 14 2.5 2.5a1 1 0 1 0 3-3l-3.88-3.88a3 3 0 0 0-4.24 0l-7.38 7.38a4 4 0 1 0 5.66 5.66l1.9-1.9a2 2 0 1 0-2.83-2.83l-1.41 1.41"/><path d="m18 13-1.5-1.5"/><path d="m15 10-1.5-1.5"/><path d="m12 7-1.5-1.5"/></svg>;
+    const Ghost = (p) => <svg {...IconProps(p)}><path d="M9 10h.01"/><path d="M15 10h.01"/><path d="M12 2a8 8 0 0 0-8 8v12l3-3 2.5 2.5L12 19l2.5 2.5L17 19l3 3V10a8 8 0 0 0-8-8z"/></svg>;
+    const MessageSquareWarning = (p) => <svg {...IconProps(p)}><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M12 7v2"/><path d="M12 13h.01"/></svg>;
+    const Swords = (p) => <svg {...IconProps(p)}><polyline points="14.5 17.5 3 6 3 3 6 3 17.5 14.5"/><line x1="13" y1="19" x2="19" y2="13"/><line x1="16" y1="16" x2="20" y2="20"/><line x1="19" y1="21" x2="21" y2="19"/><polyline points="14.5 6.5 18 3 21 3 21 6 17.5 9.5"/><line x1="5" y1="14" x2="9" y2="18"/><line x1="7" y1="17" x2="4" y2="20"/><line x1="3" y1="19" x2="5" y2="21"/></svg>;
+    const ShieldAlert = (p) => <svg {...IconProps(p)}><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="M12 8v4"/><path d="M12 16h.01"/></svg>;
+    const VolumeX = (p) => <svg {...IconProps(p)}><polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><line x1="23" y1="9" x2="17" y2="15"/><line x1="17" y1="9" x2="23" y2="15"/></svg>;
+    const Skull = (p) => <svg {...IconProps(p)}><circle cx="9" cy="12" r="1"/><circle cx="15" cy="12" r="1"/><path d="M8 20v2h8v-2"/><path d="m12.5 17-.5-1-.5 1h1z"/><path d="M16 20a2 2 0 0 0 1.56-3.25 8 8 0 1 0-11.12 0A2 2 0 0 0 8 20"/></svg>;
+    const RotateCcw = (p) => <svg {...IconProps(p)}><path d="M3 12a9 9 0 1 0 9-9 9.75 9.75 0 0 0-6.74 2.74L3 8"/><path d="M3 3v5h5"/></svg>;
+
+    // --- 게임 데이터 정의 ---
+    const storyData = {
+      start: {
+        id: 'start',
+        title: '불청객의 등장',
+        text: '', // 텍스트는 useEffect에서 타자기 효과로 처리됨
+        icon: <AlertTriangle size={80} className="text-yellow-400 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 상황 마주하기', nextId: 'decision_1', style: 'bg-indigo-600 hover:bg-indigo-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      decision_1: {
+        id: 'decision_1',
+        title: '1차 의사결정',
+        text: '마음속 깊은 곳의 소리를 들어보세요.\n\n"이 사람과 진심으로 손절하고 싶습니까?"',
+        icon: <UserX size={80} className="text-indigo-400 animate-pixel-pulse drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ YES (손절한다)', nextId: 'action_split', style: 'bg-red-600 hover:bg-red-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ NO (계속 함께하기)', nextId: 'stay_together', style: 'bg-zinc-600 hover:bg-zinc-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      stay_together: {
+        id: 'stay_together',
+        title: '계속 함께하기',
+        text: '당신은 인내심을 발휘하여 이 관계를 유지하기로 했습니다.\n어떤 스탠스를 취하시겠습니까?',
+        icon: <Handshake size={80} className="text-emerald-400 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 참기 (그냥 내가 참는다)', nextId: 'endure', style: 'bg-blue-600 hover:bg-blue-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ 교정하기 (사람 만들어 본다)', nextId: 'correct', style: 'bg-orange-600 hover:bg-orange-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      endure: {
+        id: 'endure',
+        title: '참기',
+        text: '꾹 참고 넘깁니다.\n하지만 스트레스가 마일리지처럼 쌓여갑니다...\n\n결국 다시 본질적인 질문에 부딪힙니다.',
+        icon: <Ghost size={80} className="text-zinc-400 animate-pixel-float drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 다시 생각해보기', nextId: 'decision_1', style: 'bg-zinc-800 hover:bg-zinc-700 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      correct: {
+        id: 'correct',
+        title: '교정하기',
+        text: '그의 문제점을 지적하며 고쳐보려 노력합니다.\n하지만 사람은 고쳐 쓰는 게 아니라는 옛말이 떠오릅니다...\n\n결국 다시 본질적인 질문에 부딪힙니다.',
+        icon: <MessageSquareWarning size={80} className="text-orange-400 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 다시 생각해보기', nextId: 'decision_1', style: 'bg-zinc-800 hover:bg-zinc-700 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      action_split: {
+        id: 'action_split',
+        title: '액션 플랜 선택',
+        text: '손절을 결심하셨군요!\n어떤 방식으로 관계를 도려내시겠습니까?',
+        icon: <Swords size={80} className="text-red-400 animate-pixel-spin drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 격리 (조용히 끊어내기)', nextId: 'isolate_warning', style: 'bg-blue-600 hover:bg-blue-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ 복수 (철저하게 응징하기)', nextId: 'revenge_split', style: 'bg-red-700 hover:bg-red-600 text-yellow-300 shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      isolate_warning: {
+        id: 'isolate_warning',
+        title: '격리 프로세스: 차단 및 잠수',
+        text: '당신은 "차단 및 잠수"를 선택했습니다.\n\n[⚠️ 중요 경고 발생]\n손절친다고 카톡 등으로 명확히 선언하시겠습니까?',
+        icon: <ShieldAlert size={80} className="text-blue-400 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        illustration: 'https://i.ibb.co/YFt0F65D/image.jpg',
+        choices: [
+          { text: '▶ 명확하게 선언 후 차단한다', nextId: 'isolate_success', style: 'bg-emerald-600 hover:bg-emerald-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ 귀찮다. 말없이 잠수탄다', nextId: 'isolate_fail', style: 'bg-red-600 hover:bg-red-500 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      isolate_success: {
+        id: 'isolate_success',
+        title: '격리 완료 [TRUE ENDING]',
+        text: '훌륭합니다!\n\n이후 명확하게 카톡으로 이야기해두었기에, 상대가 피해자 코스프레를 하고 다닐 염려를 원천 차단했습니다.\n\n평화로운 일상으로 돌아갑니다.',
+        icon: <VolumeX size={80} className="text-emerald-400 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        isEnding: true,
+        effectType: 'peaceful'
+      },
+      isolate_fail: {
+        id: 'isolate_fail',
+        title: '격리 실패 [BAD ENDING]',
+        text: '경고를 무시한 대가입니다!\n\n명확히 선언하지 않았더니, 오해를 풀기 위해 혹은 이유를 묻기 위해 영문도 모르고 더 심하게 연락이 옵니다.\n심지어 상대가 주변에 피해자 코스프레를 하고 다닙니다!',
+        icon: <Skull size={80} className="text-purple-500 animate-pixel-float drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 시간을 되돌려 다시 선택', nextId: 'isolate_warning', style: 'bg-zinc-800 hover:bg-zinc-700 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ],
+        effectType: 'depressed'
+      },
+      revenge_split: {
+        id: 'revenge_split',
+        title: '복수 루트 진입',
+        text: '피바람이 부는 복수의 길을 걷기로 했습니다.\n어떤 호흡으로 타격을 입히시겠습니까?',
+        icon: <Swords size={80} className="text-red-500 animate-pixel-pulse drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 장기전 (은근하고 지속적으로)', nextId: 'revenge_long', style: 'bg-purple-700 hover:bg-purple-600 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ 단기전 (빠르고 확실하게)', nextId: 'revenge_short', style: 'bg-red-700 hover:bg-red-600 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      revenge_long: {
+        id: 'revenge_long',
+        title: '장기 복수 완료 [DARK ENDING]',
+        text: '장기 복수 플랜 성공.\n\n당신은 절대 그 애의 문제점을 말해주지 않았습니다.\n\n그는 평생 자신의 문제가 무엇인지 모른 채,\n주변 사람들을 잃어가며 \'끔찍한 괴물\'로 계속 살아가게 됩니다.\n가장 잔인하고 고요한 복수입니다.',
+        icon: <Ghost size={80} className="text-purple-400 animate-pixel-float drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        isEnding: true,
+        effectType: 'dark',
+        illustration: 'https://i.ibb.co/FbK7Wfw6/image.jpg'
+      },
+      revenge_short: {
+        id: 'revenge_short',
+        title: '단기 복수 전술 선택',
+        text: '빠른 응징을 위한 단기 복수입니다.\n타격할 전장을 선택하십시오.',
+        icon: <AlertTriangle size={80} className="text-orange-500 animate-pixel-bounce drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        choices: [
+          { text: '▶ 공적 영역 (여론전)', nextId: 'revenge_public', style: 'bg-blue-800 hover:bg-blue-700 text-white shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' },
+          { text: '▶ 사적 영역 (직접 타격 / 맞짱)', nextId: 'revenge_private', style: 'bg-red-700 hover:bg-red-600 text-yellow-300 shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)]' }
+        ]
+      },
+      revenge_public: {
+        id: 'revenge_public',
+        title: '공적 복수 완료 [VICTORY]',
+        text: '당신은 직접 죽일 수 없다면 사회적으로 죽여버리는 길을 택했습니다!\n\n공개 망신, 조리돌림, 정치질 등 가용한 모든 수단을 동원해 최선을 다해 싸웠습니다. 무엇보다 대중 앞에서는 완벽하게 \'피해자성\'을 연기해 냈습니다.\n\n모든 동정 여론이 오롯이 당신을 향하게 만들고, 가해자를 사회적으로 철저히 매장시키는 완벽한 판을 짰습니다. 한 치의 오점도 없는, 가장 우아하고 잔혹한 사회적 승리입니다!',
+        icon: <Handshake size={80} className="text-blue-400 animate-pixel-pulse drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        isEnding: true,
+        effectType: 'victory',
+        illustration: 'https://i.ibb.co/hRSJKyGq/image.jpg'
+      },
+      revenge_private: {
+        id: 'revenge_private',
+        title: '사적 복수 완료 [MADNESS ENDING]',
+        text: '💥 피 터지는 맞짱과 무자비한 인신공격! 💥\n\n자비는 없습니다. 당신은 물리적, 정신적으로 상대를 말 그대로 \'뒤지게 팼습니다\'. 영혼까지 털어버리는 잔혹한 인신공격으로 자존감을 박살 내고, 그 애의 주변 관계마저 모조리 파탄 냈습니다.\n\n이제 당신은 그 애 인생에서 절대 잊을 수 없는 \'최악의 가해자\'로 남게 되었습니다. 밤마다 당신을 떠올리며 공포에 질리게 될 것입니다. 평생토록 지워지지 않을 [ 최악의 트라우마 ]가 되어준, 완벽한 핏빛 광기의 승리입니다!',
+        icon: <Swords size={80} className="text-red-500 animate-pixel-spin drop-shadow-[4px_4px_0_rgba(0,0,0,1)]" />,
+        isEnding: true,
+        effectType: 'aggressive',
+        illustration: 'https://i.ibb.co/hF0zwhbQ/image.jpg'
+      }
+    };
+
+    // --- 메인 App 컴포넌트 ---
+    function App() {
+      const [currentSceneId, setCurrentSceneId] = useState('start');
+      const [isAnimatingOut, setIsAnimatingOut] = useState(false);
+      const [particles, setParticles] = useState([]);
+
+      const [displayedText, setDisplayedText] = useState('');
+      const [isTypewriterDone, setIsTypewriterDone] = useState(false);
+
+      const scene = storyData[currentSceneId];
+
+      // 타자기 효과 & 쉐이크 발동 로직
+      useEffect(() => {
+        if (currentSceneId === 'start') {
+          setDisplayedText('');
+          setIsTypewriterDone(false);
+          const textPart1 = '평화롭던 당신의 일상에 상식을 파괴하는 인물,\n';
+          const textPart2 = '씹새끼가 등장했습니다.\n\n당신의 평정심이 흔들리기 시작합니다.';
+          let currentCharIndex = 0;
+
+          const typingInterval = setInterval(() => {
+            if (currentCharIndex < textPart1.length) {
+              setDisplayedText((prev) => prev + textPart1[currentCharIndex]);
+              currentCharIndex++;
+            } else {
+              clearInterval(typingInterval);
+              setDisplayedText(textPart1 + textPart2);
+              setIsTypewriterDone(true);
+            }
+          }, 70); 
+
+          return () => clearInterval(typingInterval);
+        } else {
+          setDisplayedText(storyData[currentSceneId].text);
+          setIsTypewriterDone(false);
+        }
+      }, [currentSceneId]);
+
+      // 파티클 효과 설정 로직
+      useEffect(() => {
+        let newParticles = [];
+        if (scene.effectType === 'aggressive') {
+          for (let i = 0; i < 30; i++) {
+            newParticles.push({
+              id: i, left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%`,
+              animationDuration: `${Math.random() * 0.5 + 0.1}s`, color: 'bg-red-500'
+            });
+          }
+        } else if (scene.effectType === 'depressed') {
+          for (let i = 0; i < 40; i++) {
+            newParticles.push({
+              id: i, left: `${Math.random() * 100}%`, top: `-10px`,
+              animationDuration: `${Math.random() * 2 + 1}s`, animationName: 'pixel-rain', color: 'bg-blue-400'
+            });
+          }
+        } else if (scene.effectType === 'victory') {
+          for (let i = 0; i < 20; i++) {
+            newParticles.push({
+              id: i, left: `${Math.random() * 100}%`, top: `${Math.random() * 100}%`,
+              animationDuration: `${Math.random() * 2 + 1}s`, animationName: 'pixel-float', color: 'bg-blue-300'
+            });
+          }
+        }
+        setParticles(newParticles);
+      }, [scene.effectType]);
+
+      // 장면 전환 로직
+      const handleChoice = (nextId) => {
+        setIsAnimatingOut(true);
+        setTimeout(() => {
+          setCurrentSceneId(nextId);
+          setIsAnimatingOut(false);
+        }, 150);
+      };
+
+      const handleRestart = () => {
+        handleChoice('start');
+      };
+
+      // 테마별 색상 반환
+      const getTheme = () => {
+        switch (scene.effectType) {
+          case 'aggressive': return { bg: 'bg-red-950', card: 'bg-red-900 border-red-500', text: 'text-red-300', title: 'text-red-500', border: 'border-red-600' };
+          case 'depressed': return { bg: 'bg-zinc-950', card: 'bg-zinc-900 border-blue-900', text: 'text-blue-300', title: 'text-blue-500', border: 'border-blue-800' };
+          case 'victory': return { bg: 'bg-blue-950', card: 'bg-blue-900 border-blue-400', text: 'text-blue-100', title: 'text-cyan-300', border: 'border-cyan-500' };
+          case 'dark': return { bg: 'bg-black', card: 'bg-zinc-950 border-purple-900', text: 'text-purple-300', title: 'text-purple-600', border: 'border-purple-800' };
+          case 'peaceful': return { bg: 'bg-emerald-950', card: 'bg-emerald-900 border-emerald-500', text: 'text-emerald-100', title: 'text-emerald-400', border: 'border-emerald-600' };
+          default: return { bg: 'bg-zinc-900', card: 'bg-black border-zinc-500', text: 'text-zinc-300', title: 'text-white', border: 'border-zinc-500' };
+        }
+      };
+      const theme = getTheme();
+
+      // 화면 렌더링
+      return (
+        <div className={`min-h-screen flex items-center justify-center p-4 relative overflow-hidden transition-colors duration-[0ms] ${theme.bg}`}>
+          
+          {/* Background Particles */}
+          {particles.map((p) => (
+            <div 
+              key={p.id}
+              className={`absolute w-2 h-2 ${p.color}`}
+              style={{
+                left: p.left,
+                top: p.top,
+                animation: `${p.animationName || 'pixel-shake'} ${p.animationDuration} steps(2) infinite`
+              }}
+            />
+          ))}
+
+          {/* CRT Scanline Overlay */}
+          <div className="scanlines"></div>
+
+          {/* Main Game Container */}
+          <div 
+            className={`relative z-10 w-full max-w-lg p-6 sm:p-8 border-4 shadow-[8px_8px_0_rgba(0,0,0,1)]
+              ${theme.card} ${theme.border}
+              ${isAnimatingOut ? 'opacity-0 scale-95' : 'opacity-100 scale-100'}
+              ${currentSceneId === 'start' && isTypewriterDone ? 'animate-pixel-shake' : ''} 
+              ${scene.effectType === 'aggressive' ? 'animate-pixel-shake' : ''}
+            `}
+            style={{ transition: 'opacity 0.15s steps(3), transform 0.15s steps(3)' }}
+          >
+            <div className="flex flex-col items-center text-center space-y-6">
+              
+              {/* Icon Header */}
+              <div className="p-4 bg-black/50 border-2 border-zinc-700 shadow-inner flex justify-center items-center">
+                {scene.icon}
+              </div>
+
+              {/* Title */}
+              <h1 className={`text-2xl sm:text-3xl font-bold drop-shadow-[2px_2px_0_#000] ${theme.title} uppercase tracking-widest`}>
+                {scene.title}
+              </h1>
+
+              {/* Ending Illustration */}
+              {scene.illustration && (
+                <div className="w-full mt-4 border-4 border-zinc-700 p-1 bg-black">
+                  <img 
+                    src={scene.illustration} 
+                    alt="Ending Illustration" 
+                    className="w-full h-auto object-cover"
+                    style={{ imageRendering: 'pixelated' }}
+                  />
+                </div>
+              )}
+
+              {/* Story Text */}
+              <div className={`whitespace-pre-wrap text-base sm:text-lg leading-loose drop-shadow-[2px_2px_0_#000] ${theme.text} min-h-[8rem] flex items-center justify-center`}>
+                {displayedText}
+              </div>
+
+              {/* Choices / Actions */}
+              <div className="w-full flex flex-col space-y-4 pt-6 mt-2 border-t-4 border-dashed border-zinc-700">
+                {!scene.isEnding ? (
+                  scene.choices.map((choice, index) => (
+                    <button
+                      key={index}
+                      onClick={() => handleChoice(choice.nextId)}
+                      className={`w-full py-4 px-6 border-2 border-zinc-900 font-bold tracking-wider 
+                        transition-transform transform hover:-translate-y-1 active:translate-y-1 
+                        ${choice.style}`}
+                    >
+                      {choice.text}
+                    </button>
+                  ))
+                ) : (
+                  <button
+                    onClick={handleRestart}
+                    className="flex items-center justify-center w-full py-4 px-6 bg-zinc-800 hover:bg-zinc-700 border-2 border-zinc-900 text-white font-bold tracking-wider shadow-[inset_-4px_-4px_0_rgba(0,0,0,0.5)] transition-transform transform hover:-translate-y-1 active:translate-y-1"
+                  >
+                    <RotateCcw className="mr-3 animate-pixel-spin" size={24} />
+                    <span>▶ 다른 선택지도 확인해보기</span>
+                  </button>
+                )}
+              </div>
+              
+            </div>
+          </div>
+        </div>
+      );
+    }
+
+    // React 18 렌더링 방식
+    const root = ReactDOM.createRoot(document.getElementById('root'));
+    root.render(<App />);
+  </script>
+</body>
+</html>
